@@ -1,0 +1,2468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Controle Operacional — Rotinas & SLA</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      /* Paleta inspirada na foto da Central de Inteligência */
+      --navy-deep: #132341;     /* Azul marinho dos uniformes LOGA */
+      --navy: #1B3158;          /* Azul marinho médio */
+      --charcoal: #1E2530;      /* Grafite industrial do teto/painéis */
+      --cyan: #0284C7;          /* Azul ciano dos telões de monitoramento */
+      --cyan-bright: #38BDF8;   /* Brilho ciano para detalhes no header */
+      --wood-accent: #B47B44;   /* Tom amadeirado quente das mesas/piso */
+      --slate: #334155;
+      --bg: #F5F4F0;            /* Fundo neutro quente (concreto claro + areia) */
+      --card: #FFFFFF;
+      --border: #E2E5EA;
+      --text: #182230;
+      --muted: #64748B;
+      --green-bg: #DCFCE7; --green-txt: #166534;
+      --amber-bg: #FEF3C7; --amber-txt: #92400E;
+      --red-bg: #FEE2E2; --red-txt: #991B1B;
+      --blue-bg: #E0F2FE; --blue-txt: #0369A1;
+      --purple-bg: #EDE9FE; --purple-txt: #5B21B6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    /* Header estilo Central de Inteligência */
+    header {
+      background: linear-gradient(125deg, var(--charcoal) 0%, var(--navy-deep) 55%, var(--navy) 100%);
+      color: #fff; padding: 16px 28px; display: flex; flex-wrap: wrap;
+      align-items: center; justify-content: space-between; gap: 14px;
+      border-bottom: 3px solid var(--cyan-bright);
+      box-shadow: 0 4px 16px rgba(19, 35, 65, 0.18);
+    }
+    .brand h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; }
+    .brand h1::before {
+      content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+      background: var(--cyan-bright); box-shadow: 0 0 10px var(--cyan-bright);
+    }
+    .brand p { font-size: 0.78rem; color: #CBD5E1; margin-top: 3px; padding-left: 18px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .conn-badge {
+      font-size: 0.74rem; font-weight: 600; padding: 5px 11px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .conn-local { background: rgba(254, 243, 199, 0.16); color: #FDE68A; border: 1px solid rgba(253, 230, 138, 0.35); }
+    .conn-cloud { background: rgba(56, 189, 248, 0.18); color: #7DD3FC; border: 1px solid rgba(125, 211, 252, 0.45); }
+
+    /* Buttons */
+    .btn {
+      border: none; border-radius: 8px; padding: 8px 14px; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all 0.16s ease;
+    }
+    .btn-primary { background: var(--cyan); color: #fff; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25); }
+    .btn-primary:hover { background: #0369A1; transform: translateY(-1px); }
+    .btn-outline { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.24); }
+    .btn-outline:hover { background: rgba(255,255,255,0.2); }
+    .btn-light { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-light:hover { background: #F8FAFC; border-color: #CBD5E1; }
+    .btn-sm { padding: 5px 10px; font-size: 0.75rem; border-radius: 6px; }
+    .btn-ok { background: var(--green-bg); color: var(--green-txt); }
+    .btn-ok:hover { background: #BBF7D0; }
+    .btn-late { background: var(--amber-bg); color: var(--amber-txt); }
+    .btn-late:hover { background: #FDE68A; }
+    .btn-skip { background: var(--red-bg); color: var(--red-txt); }
+    .btn-skip:hover { background: #FECACA; }
+
+    /* Navigation Tabs */
+    .tabs {
+      background: #fff; border-bottom: 1px solid var(--border);
+      padding: 0 28px; display: flex; gap: 6px; overflow-x: auto;
+      box-shadow: 0 1px 3px rgba(19, 35, 65, 0.04);
+    }
+    .tab-btn {
+      background: none; border: none; padding: 14px 16px; font-size: 0.86rem; font-weight: 600;
+      color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn:hover { color: var(--navy-deep); }
+    .tab-btn.active { color: var(--navy-deep); border-bottom-color: var(--cyan); }
+
+    /* Layout */
+    main { max-width: 1340px; margin: 0 auto; padding: 22px 28px 52px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Toolbar / Filters */
+    .toolbar {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 18px; margin-bottom: 18px; display: flex; flex-wrap: wrap;
+      align-items: center; justify-content: space-between; gap: 12px;
+      box-shadow: 0 1px 4px rgba(19, 35, 65, 0.04);
+    }
+    .filter-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      padding: 6px 13px; border-radius: 999px; font-size: 0.77rem; font-weight: 600;
+      border: 1px solid var(--border); background: #fff; color: var(--slate); cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill:hover { border-color: var(--navy); color: var(--navy-deep); }
+    .pill.active { background: var(--navy-deep); color: #fff; border-color: var(--navy-deep); }
+    input[type="text"], input[type="date"], input[type="number"], select, textarea {
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 11px;
+      font-size: 0.83rem; color: var(--text); background: #fff; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12); }
+    .week-nav { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 0.88rem; color: var(--navy-deep); }
+
+    /* Day Sections (To-Do) */
+    .day-block { margin-bottom: 20px; }
+    .day-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 14px; background: #EAECEF; border-radius: 9px; margin-bottom: 9px;
+      font-weight: 700; font-size: 0.85rem; color: var(--navy-deep);
+      border-left: 4px solid var(--navy);
+    }
+    .day-header.today {
+      background: linear-gradient(90deg, #E0F2FE 0%, #F0F9FF 100%);
+      color: var(--navy-deep); border-left: 4px solid var(--cyan);
+    }
+    .task-list { display: flex; flex-direction: column; gap: 9px; }
+
+    .task-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 13px 16px; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 12px; transition: all 0.15s;
+      box-shadow: 0 1px 2px rgba(19, 35, 65, 0.03);
+    }
+    .task-card:hover { box-shadow: 0 4px 12px rgba(19, 35, 65, 0.08); border-color: #CBD5E1; }
+    .task-card.is-done { opacity: 0.76; background: #FAFAF9; }
+    .task-card.is-project { border-left: 4px solid #6D28D9; }
+    .task-card.is-overdue { border-left: 4px solid #DC2626; }
+
+    .task-info { flex: 1; min-width: 260px; }
+    .task-title { font-weight: 600; font-size: 0.91rem; color: var(--text); margin-bottom: 6px; }
+    .task-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.74rem; color: var(--muted); }
+    .badge { padding: 3px 9px; border-radius: 999px; font-weight: 600; font-size: 0.71rem; }
+    .b-owner { background: var(--navy-deep); color: #fff; }
+    .b-frente { background: #F1F5F9; color: var(--slate); border: 1px solid #E2E8F0; }
+    .b-proj { background: var(--purple-bg); color: var(--purple-txt); }
+    .b-ok { background: var(--green-bg); color: var(--green-txt); }
+    .b-late { background: var(--amber-bg); color: var(--amber-txt); }
+    .b-skip { background: var(--red-bg); color: var(--red-txt); }
+    .b-extra { background: #F5EBE0; color: #7C4A1E; border: 1px solid #E6CCB2; }
+
+    .task-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .just-note { font-size: 0.76rem; color: var(--muted); margin-top: 6px; font-style: italic; }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .kpi-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; border-top: 4px solid var(--navy-deep);
+      box-shadow: 0 2px 6px rgba(19, 35, 65, 0.04);
+    }
+    .kpi-card.green { border-top-color: #16A34A; }
+    .kpi-card.amber { border-top-color: var(--wood-accent); }
+    .kpi-card.red { border-top-color: #DC2626; }
+    .kpi-card.teal { border-top-color: var(--cyan); }
+    .kpi-label { font-size: 0.74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi-val { font-size: 1.8rem; font-weight: 800; color: var(--navy-deep); margin-top: 6px; }
+    .kpi-sub { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+
+    /* Tables */
+    .table-wrap {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      overflow-x: auto; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(19, 35, 65, 0.04);
+    }
+    .table-title {
+      padding: 13px 18px; font-weight: 700; font-size: 0.92rem; color: var(--navy-deep);
+      border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+      background: #FAFAF9;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th {
+      background: var(--navy-deep); color: #fff; font-weight: 600; text-align: left;
+      padding: 10px 13px; white-space: nowrap; font-size: 0.78rem;
+    }
+    td { padding: 10px 13px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
+    tr:hover td { background: #F8FAFC; }
+    .text-center { text-align: center; }
+
+    /* Calendar Grid */
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    .cal-dow {
+      text-align: center; font-weight: 700; font-size: 0.76rem; color: #fff;
+      padding: 7px; background: var(--navy-deep); border-radius: 7px; letter-spacing: 0.3px;
+    }
+    .cal-cell {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      min-height: 108px; padding: 7px; display: flex; flex-direction: column; gap: 4px;
+      box-shadow: 0 1px 2px rgba(19, 35, 65, 0.03);
+    }
+    .cal-cell.weekend { background: #EFECE6; opacity: 0.6; }
+    .cal-cell.today { border: 2px solid var(--cyan); background: #F0F9FF; }
+    .cal-cell.peak { border-top: 3px solid var(--wood-accent); }
+    .cal-daynum { font-weight: 700; font-size: 0.8rem; color: var(--navy-deep); display: flex; justify-content: space-between; }
+    .cal-item {
+      font-size: 0.69rem; padding: 3px 6px; border-radius: 5px; background: #E0F2FE; color: #0369A1;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; font-weight: 500;
+    }
+    .cal-item.mensal { background: #F5EBE0; color: #7C4A1E; font-weight: 600; }
+    .cal-item.proj { background: #EDE9FE; color: #5B21B6; font-weight: 600; }
+    .cal-more { font-size: 0.69rem; color: var(--muted); font-weight: 600; cursor: pointer; margin-top: 2px; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(19, 35, 65, 0.58); backdrop-filter: blur(2px);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 999;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 14px; width: 100%; max-width: 520px;
+      max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 48px rgba(19, 35, 65, 0.28);
+      border-top: 4px solid var(--cyan);
+    }
+    .modal-head {
+      padding: 15px 20px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .modal-head h3 { font-size: 1rem; color: var(--navy-deep); }
+    .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .modal-foot {
+      padding: 13px 20px; border-top: 1px solid var(--border);
+      display: flex; justify-content: flex-end; gap: 8px; background: #FAFAF9;
+    }
+    .form-row { display: flex; flex-direction: column; gap: 4px; }
+    .form-row label { font-size: 0.78rem; font-weight: 600; color: var(--slate); }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .empty-state {
+      text-align: center; padding: 40px 20px; color: var(--muted);
+      background: #fff; border: 1px dashed var(--border); border-radius: 12px;
+    }
+    .toast {
+      position: fixed; bottom: 22px; right: 22px; background: var(--navy-deep); color: #fff;
+      padding: 11px 18px; border-radius: 9px; font-size: 0.83rem; font-weight: 600;
+      border-left: 4px solid var(--cyan-bright);
+      box-shadow: 0 8px 22px rgba(19, 35, 65, 0.25); display: none; z-index: 1100;
+    }
+
+    /* Detail Page Views (Tarefa & Dia) */
+    .detail-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 16px;
+    }
+    .detail-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px 24px; margin-bottom: 18px; box-shadow: 0 2px 6px rgba(19, 35, 65, 0.05);
+    }
+    .detail-header {
+      border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 16px;
+    }
+    .detail-header h2 { font-size: 1.25rem; color: var(--navy-deep); margin-bottom: 8px; }
+    .meta-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px; margin-bottom: 16px;
+    }
+    .meta-box {
+      background: #F8FAFC; border: 1px solid var(--border); border-radius: 9px; padding: 10px 13px;
+    }
+    .meta-box .m-label { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+    .meta-box .m-val { font-size: 0.9rem; font-weight: 700; color: var(--navy-deep); margin-top: 3px; }
+    .obs-box {
+      background: #F0F9FF; border: 1px solid #BAE6FD; border-left: 4px solid var(--cyan);
+      border-radius: 8px; padding: 12px 15px; font-size: 0.85rem; color: var(--text); line-height: 1.5;
+    }
+    .cycle-action-box {
+      background: #FAFAF9; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; margin-top: 16px; display: flex; flex-wrap: wrap;
+      align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .clickable-title { cursor: pointer; transition: color 0.12s; }
+    .clickable-title:hover { color: var(--cyan); text-decoration: underline; }
+    .cal-daynum { cursor: pointer; padding: 2px 4px; border-radius: 5px; transition: background 0.12s; }
+    .cal-daynum:hover { background: #E0F2FE; color: var(--cyan); }
+    .cal-more {
+      font-size: 0.71rem; color: var(--cyan); font-weight: 700; cursor: pointer;
+      margin-top: 3px; padding: 3px 5px; border-radius: 5px; text-align: left;
+      background: #F0F9FF; border: 1px dashed #BAE6FD; transition: background 0.12s;
+    }
+    .cal-more:hover { background: #E0F2FE; }
+    .cal-item:hover { filter: brightness(0.94); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>Controle Operacional — Rotinas & SLA</h1>
+    <p>Gestão de entregas recorrentes, extras e Farol de SLA (sem falso concluído)</p>
+  </div>
+  <div class="header-actions">
+    <span id="connBadge" class="conn-badge conn-local">● Modo Local (Teste)</span>
+    <button class="btn btn-outline" onclick="openSupabaseModal()">⚙ Configurar Supabase</button>
+    <button class="btn btn-primary" onclick="openExtraModal()">+ Tarefa Extra</button>
+    <button class="btn btn-outline" onclick="exportCSV()">⬇ Exportar CSV</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" onclick="switchTab('todo', this)">📋 Hoje & Semana (To-Do)</button>
+  <button class="tab-btn" onclick="switchTab('rotinas', this)">⚙ Cadastro de Rotinas</button>
+  <button class="tab-btn" onclick="switchTab('sla', this)">🚦 Farol de SLA</button>
+  <button class="tab-btn" onclick="switchTab('calendario', this)">📅 Calendário Mensal</button>
+</nav>
+
+<main>
+  <!-- ABA 1: HOJE & SEMANA -->
+  <section id="tab-todo" class="tab-panel active">
+    <div class="toolbar">
+      <div class="week-nav">
+        <button class="btn btn-light btn-sm" onclick="changeWeek(-1)">◀</button>
+        <span id="weekLabel">Semana</span>
+        <button class="btn btn-light btn-sm" onclick="changeWeek(1)">▶</button>
+        <button class="btn btn-light btn-sm" onclick="resetWeek()">Hoje</button>
+      </div>
+      <div class="filter-group" id="ownerPills"></div>
+      <div class="filter-group">
+        <select id="statusFilter" onchange="renderTodo()">
+          <option value="Pendente">Apenas Pendentes</option>
+          <option value="ALL">Todos os Status</option>
+          <option value="Entregue no Prazo">Entregue no Prazo</option>
+          <option value="Entregue com Atraso">Entregue com Atraso</option>
+          <option value="Não Entregue (Pulado)">Não Entregue (Pulado)</option>
+        </select>
+        <input type="text" id="todoSearch" placeholder="Buscar tarefa..." oninput="renderTodo()" style="width:170px" />
+      </div>
+    </div>
+    <div id="todoContainer"></div>
+  </section>
+
+  <!-- ABA 2: CADASTRO DE ROTINAS -->
+  <section id="tab-rotinas" class="tab-panel">
+    <div class="toolbar">
+      <div class="filter-group">
+        <input type="text" id="rotSearch" placeholder="Buscar rotina..." oninput="renderRotinas()" style="width:220px" />
+        <select id="rotOwnerFilter" onchange="renderRotinas()">
+          <option value="TODOS">Todos os Responsáveis</option>
+        </select>
+        <select id="rotFreqFilter" onchange="renderRotinas()">
+          <option value="TODAS">Todas as Frequências</option>
+          <option value="Diária">Diária</option>
+          <option value="Semanal">Semanal</option>
+          <option value="Mensal">Mensal</option>
+          <option value="Anual">Anual</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="openRotinaModal()">+ Nova Rotina</button>
+    </div>
+    <div class="table-wrap">
+      <div class="table-title">
+        <span>Rotinas Cadastradas (<span id="rotCount">0</span>)</span>
+        <span style="font-size:0.76rem;color:var(--muted);font-weight:500;">Alterações aqui atualizam automaticamente os ciclos futuros sem alterar o histórico</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Atividade / Bloco</th>
+            <th>Frente</th>
+            <th>Dono</th>
+            <th>Backup</th>
+            <th>Frequência / Regra</th>
+            <th class="text-center">Aloc. %</th>
+            <th class="text-center">Status</th>
+            <th class="text-center">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="rotinasTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ABA 3: FAROL DE SLA -->
+  <section id="tab-sla" class="tab-panel">
+    <div class="toolbar">
+      <div class="filter-group">
+        <label style="font-size:0.8rem;font-weight:600;color:var(--slate);">Período:</label>
+        <select id="slaPeriod" onchange="renderSLA()">
+          <option value="30">Últimos 30 dias</option>
+          <option value="month">Este Mês</option>
+          <option value="all">Todo o Histórico</option>
+        </select>
+        <select id="slaOwner" onchange="renderSLA()">
+          <option value="TODOS">Todos os Responsáveis</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="exportCSV()">⬇ Exportar Base Completa (CSV p/ Power BI)</button>
+    </div>
+
+    <div class="kpi-grid" id="slaKpis"></div>
+
+    <div class="table-wrap">
+      <div class="table-title">Farol por Responsável</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Responsável</th>
+            <th class="text-center">Avaliadas</th>
+            <th class="text-center">No Prazo</th>
+            <th class="text-center">Com Atraso</th>
+            <th class="text-center">Puladas (Não Entr.)</th>
+            <th class="text-center">% OTIF</th>
+            <th class="text-center">% Pulado</th>
+            <th class="text-center">Atraso Médio</th>
+          </tr>
+        </thead>
+        <tbody id="slaByOwnerTbody"></tbody>
+      </table>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-title">Histórico de Execuções Registradas</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Prazo</th>
+            <th>Atividade</th>
+            <th>Responsável</th>
+            <th>Status</th>
+            <th class="text-center">Dias Atraso</th>
+            <th>Justificativa</th>
+            <th>Entrega Real</th>
+          </tr>
+        </thead>
+        <tbody id="slaHistoryTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ABA 4: CALENDÁRIO MENSAL -->
+  <section id="tab-calendario" class="tab-panel">
+    <div class="toolbar">
+      <div class="week-nav">
+        <button class="btn btn-light btn-sm" onclick="changeMonth(-1)">◀</button>
+        <span id="calMonthLabel">Mês</span>
+        <button class="btn btn-light btn-sm" onclick="changeMonth(1)">▶</button>
+        <button class="btn btn-light btn-sm" onclick="resetMonth()">Mês Atual</button>
+      </div>
+      <div class="filter-group">
+        <select id="calOwnerFilter" onchange="renderCalendar()">
+          <option value="TODOS">Todos os Responsáveis</option>
+        </select>
+        <label style="font-size:0.78rem;display:inline-flex;align-items:center;gap:5px;color:var(--slate);">
+          <input type="checkbox" id="calHideDaily" checked onchange="renderCalendar()" />
+          Ocultar rotinas diárias (destacar Semanais, Mensais e Projetos)
+        </label>
+      </div>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+  </section>
+
+  <!-- PÁGINA DE DETALHES DA TAREFA / ROTINA -->
+  <section id="tab-detalhe" class="tab-panel">
+    <div class="detail-bar">
+      <button class="btn btn-light" onclick="goBackFromDetail()">← Voltar</button>
+      <div class="filter-group" id="detailTopActions"></div>
+    </div>
+    <div id="detailContent"></div>
+  </section>
+
+  <!-- PÁGINA DE DETALHES DO DIA (CALENDÁRIO) -->
+  <section id="tab-dia" class="tab-panel">
+    <div class="detail-bar">
+      <button class="btn btn-light" onclick="goBackFromDay()">← Voltar ao Calendário</button>
+      <div class="filter-group">
+        <label style="font-size:0.8rem;display:inline-flex;align-items:center;gap:6px;color:var(--slate);font-weight:600;">
+          <input type="checkbox" id="dayShowDaily" onchange="renderDayDetail()" />
+          Incluir rotinas diárias
+        </label>
+        <button class="btn btn-primary btn-sm" onclick="openExtraModalForSelectedDay()">+ Tarefa Extra neste Dia</button>
+      </div>
+    </div>
+    <div id="dayDetailContent"></div>
+  </section>
+</main>
+
+<!-- MODAL: JUSTIFICATIVA (ATRASO / PULADO) -->
+<div class="modal-backdrop" id="actionModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="actionModalTitle">Registrar Status</h3>
+      <button class="btn btn-light btn-sm" onclick="closeModal('actionModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="actionTaskName" style="font-weight:600;font-size:0.9rem;"></p>
+      <div class="form-row" id="daysLateRow">
+        <label>Dias de atraso (editável)</label>
+        <input type="number" id="actionDaysLate" min="0" value="1" />
+      </div>
+      <div class="form-row">
+        <label>Justificativa / Motivo (obrigatório para SLA)</label>
+        <textarea id="actionJust" rows="3" placeholder="Ex.: Base do fornecedor atrasou / Prioridade emergencial SP Regula..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-light" onclick="closeModal('actionModal')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmStatusAction()">Salvar Registro</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NOVA / EDITAR ROTINA -->
+<div class="modal-backdrop" id="rotinaModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="rotModalTitle">Nova Rotina</h3>
+      <button class="btn btn-light btn-sm" onclick="closeModal('rotinaModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="rotId" />
+      <div class="form-row">
+        <label>Nome da Atividade / Rotina</label>
+        <input type="text" id="rotNome" placeholder="Ex.: Conferência Caieiras" />
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label>Frente / Assunto</label>
+          <input type="text" id="rotFrente" placeholder="Ex.: SISCOR, OPC & Pesagens" />
+        </div>
+        <div class="form-row">
+          <label>Tipo</label>
+          <select id="rotTipo">
+            <option value="Rotina">Rotina</option>
+            <option value="Governança">Governança</option>
+            <option value="Projeto">Projeto</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label>Responsável (Dono Único)</label>
+          <select id="rotResp">
+            <option value="LARISSA">LARISSA</option>
+            <option value="LEONARDO">LEONARDO</option>
+            <option value="GIOVANNA">GIOVANNA</option>
+            <option value="VIEIRA">VIEIRA</option>
+            <option value="MURILO">MURILO</option>
+            <option value="PAIXÃO">PAIXÃO</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Backup / Revisor</label>
+          <input type="text" id="rotBackup" placeholder="Ex.: MURILO" />
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label>Frequência</label>
+          <select id="rotFreq" onchange="updateRuleHint()">
+            <option value="Diária">Diária</option>
+            <option value="Semanal">Semanal</option>
+            <option value="Mensal">Mensal</option>
+            <option value="Anual">Anual</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label id="rotRegraLabel">Dia / Regra</label>
+          <input type="text" id="rotRegra" placeholder="Ex.: Terça ou 5" />
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label>Alocação (% FTE)</label>
+          <input type="number" id="rotAloc" step="0.1" min="0" value="5" />
+        </div>
+        <div class="form-row">
+          <label>Status</label>
+          <select id="rotAtivo">
+            <option value="true">Ativa</option>
+            <option value="false">Pausada</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Observação / Regra</label>
+        <textarea id="rotObs" rows="2"></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-light" onclick="closeModal('rotinaModal')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveRotina()">Salvar Rotina</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: TAREFA EXTRA (AVULSA) -->
+<div class="modal-backdrop" id="extraModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>+ Nova Tarefa Extra (Avulsa)</h3>
+      <button class="btn btn-light btn-sm" onclick="closeModal('extraModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label>Descrição da Tarefa</label>
+        <input type="text" id="extraNome" placeholder="Ex.: Levantar dados emergenciais SP Regula" />
+      </div>
+      <div class="form-grid-2">
+        <div class="form-row">
+          <label>Responsável</label>
+          <select id="extraResp">
+            <option value="LARISSA">LARISSA</option>
+            <option value="LEONARDO">LEONARDO</option>
+            <option value="GIOVANNA">GIOVANNA</option>
+            <option value="VIEIRA">VIEIRA</option>
+            <option value="MURILO">MURILO</option>
+            <option value="PAIXÃO">PAIXÃO</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Prazo</label>
+          <input type="date" id="extraPrazo" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Frente / Categoria</label>
+        <input type="text" id="extraFrente" value="Extras da Semana" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-light" onclick="closeModal('extraModal')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveExtraTask()">Adicionar à Lista</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CONFIGURAR SUPABASE -->
+<div class="modal-backdrop" id="supabaseModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>⚙ Conectar ao Supabase (Multi-usuário)</h3>
+      <button class="btn btn-light btn-sm" onclick="closeModal('supabaseModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:0.82rem;color:var(--slate);line-height:1.45;">
+        Cole abaixo o <strong>Project URL</strong> e a <strong>anon public key</strong> do seu projeto no Supabase (Settings → API).
+        Para que toda a equipe já abra conectado no GitHub Pages, cole também essas duas chaves no início do <code>&lt;script&gt;</code> deste arquivo HTML.
+      </p>
+      <div class="form-row">
+        <label>Supabase Project URL</label>
+        <input type="text" id="cfgUrl" placeholder="https://xxxxxxxxxxxx.supabase.co" />
+      </div>
+      <div class="form-row">
+        <label>Supabase anon public key</label>
+        <textarea id="cfgKey" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-light" onclick="clearSupabaseConfig()">Usar Modo Local</button>
+      <button class="btn btn-primary" onclick="saveSupabaseConfig()">Conectar e Sincronizar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // =========================================================================
+  // CONFIGURAÇÃO SUPABASE (Cole suas chaves aqui antes de subir no GitHub Pages)
+  // =========================================================================
+  const HARDCODED_SUPABASE_URL = "https://viocqjmcepxdnviyumfr.supabase.co";
+  const HARDCODED_SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZpb2Nxam1jZXB4ZG52aXl1bWZyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1MDY1NDYsImV4cCI6MjExMzA4MjU0Nn0.N7fy8J4laErM3V_uHbOa9wRVcKesdtkDmpTZr6MSjt0";
+
+  const OWNERS = ["LARISSA", "LEONARDO", "GIOVANNA", "VIEIRA", "MURILO", "PAIXÃO"];
+  const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  const MONTH_NAMES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+
+  // Carga inicial (50 rotinas do Plano Atividades.xlsx) para Modo Local / Teste
+  const DEFAULT_ROTINAS = [
+  {
+    "id": "ID-01",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Envio Mapa Diário (Desempenho Operacional)",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 11.0,
+    "ativo": true,
+    "observacao": "Dono único Leonardo; Larissa faz apenas revisão executiva por exceção."
+  },
+  {
+    "id": "ID-02",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Acompanhamento Descarga Direta + BI",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 9.0,
+    "ativo": true,
+    "observacao": "Concentrado no Leonardo; elimina sobrecarga diária da Larissa."
+  },
+  {
+    "id": "ID-03",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Absenteísmo (Diário -> Automatizado Onda 1)",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 1.89,
+    "ativo": true,
+    "observacao": "Mantido na Giovanna até Go-Live da automatização (Onda 1), quando cai p/ <1%."
+  },
+  {
+    "id": "ID-04",
+    "frente": "Combustível & Emissões",
+    "tipo": "Rotina",
+    "nome": "Combustível Diário + Verificação Abastecimentos",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 17.05,
+    "ativo": true,
+    "observacao": "Mantido no Vieira (0% atraso); unifica validação diária de abastecimentos."
+  },
+  {
+    "id": "ID-05",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Atualização de Relatórios + Envio Pesagens Terceiros",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 4.73,
+    "ativo": true,
+    "observacao": "Fluxo estável e 100% no prazo com Vieira."
+  },
+  {
+    "id": "ID-06",
+    "frente": "Combustível & Emissões",
+    "tipo": "Rotina",
+    "nome": "Atualização Base GT Frota",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 0.95,
+    "ativo": true,
+    "observacao": "Rotina consolidada no Murilo; alimenta fechamento mensal."
+  },
+  {
+    "id": "ID-07",
+    "frente": "Combustível & Emissões",
+    "tipo": "Rotina",
+    "nome": "Atualização + Conferência Base GNV",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 5.68,
+    "ativo": true,
+    "observacao": "Rotina consolidada no Murilo; alimenta fechamento mensal."
+  },
+  {
+    "id": "ID-08",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Correção Diária SISCOR (Validação Input)",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 5.68,
+    "ativo": true,
+    "observacao": "Murilo assume como dono único diário (Vieira fica como backup)."
+  },
+  {
+    "id": "ID-09",
+    "frente": "Operação & Suporte",
+    "tipo": "Rotina",
+    "nome": "Gestão E-mail Controle (Unificado - Triagem Nível 1)",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 5.68,
+    "ativo": true,
+    "observacao": "Elimina cartão duplicado; Murilo faz triagem diária e direciona exceções."
+  },
+  {
+    "id": "ID-10",
+    "frente": "Operação & Suporte",
+    "tipo": "Governança",
+    "nome": "Demandas Extras — Triagem Nível 1 (Operacional/Dados)",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 7.58,
+    "ativo": true,
+    "observacao": "Desafoga Larissa: pedidos simples de dados/bases passam por Murilo antes de subir."
+  },
+  {
+    "id": "ID-11",
+    "frente": "Operação & Suporte",
+    "tipo": "Governança",
+    "nome": "Demandas Extras — Triagem Nível 1 (Frota/Combustível)",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 7.58,
+    "ativo": true,
+    "observacao": "Vieira absorve dúvidas recorrentes de frota, SGO e abastecimento."
+  },
+  {
+    "id": "ID-12",
+    "frente": "Operação & Suporte",
+    "tipo": "Governança",
+    "nome": "Demandas Extras — Nível 2 (Análises Complexas / Diretoria)",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 11.36,
+    "ativo": true,
+    "observacao": "Reduzido de 18,2% para 8% (3,5h/sem) com filtro de Nível 1."
+  },
+  {
+    "id": "ID-13",
+    "frente": "Governança & Rituais",
+    "tipo": "Governança",
+    "nome": "Daily / Gestão de Prioridades e Planner (Controle WIP)",
+    "responsavel": "LARISSA",
+    "backup": "Todos",
+    "frequencia": "Diária",
+    "dia_regra": "Seg-Sex",
+    "alocacao_pct": 2.84,
+    "ativo": true,
+    "observacao": "Alinhamento rápido de 15 min + Sprint quinzenal para garantir baixas no Planner."
+  },
+  {
+    "id": "ID-14",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Book CMT",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Semanal",
+    "dia_regra": "Segunda",
+    "alocacao_pct": 0.57,
+    "ativo": true,
+    "observacao": "Mantido no Leonardo com prazo fixo toda Segunda."
+  },
+  {
+    "id": "ID-15",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Envio Pesagens CORPUS + Conferência/Fechamento Chorume",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Segunda",
+    "alocacao_pct": 3.41,
+    "ativo": true,
+    "observacao": "3 cartões de Segunda do Vieira consolidados em 1 bloco estável."
+  },
+  {
+    "id": "ID-16",
+    "frente": "Frota, SGO & Pedágios",
+    "tipo": "Rotina",
+    "nome": "Atualização Relatórios + Teste VW + MoveMais NF + Câmeras NF",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Semanal",
+    "dia_regra": "Segunda",
+    "alocacao_pct": 6.82,
+    "ativo": true,
+    "observacao": "Bloco de Segunda do Murilo (já entrega sem atrasos)."
+  },
+  {
+    "id": "ID-17",
+    "frente": "Planejamento & Forecast",
+    "tipo": "Rotina",
+    "nome": "Forecast Semanal de Carretas (Escoamento/Descarga Direta)",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Semanal",
+    "dia_regra": "Segunda",
+    "alocacao_pct": 7.0,
+    "ativo": true,
+    "observacao": "Mantido na Larissa (alto impacto tático); Leonardo como backup."
+  },
+  {
+    "id": "ID-18",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão Caieiras + Conferência Caieiras",
+    "responsavel": "LEONARDO",
+    "backup": "GIOVANNA",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça",
+    "alocacao_pct": 6.0,
+    "ativo": true,
+    "observacao": "Leonardo vira dono único de Caieiras (tira conferência semanal da Larissa)."
+  },
+  {
+    "id": "ID-19",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Gestão de BI's (Manutenção e Integridade)",
+    "responsavel": "LEONARDO",
+    "backup": "GIOVANNA",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Mantido no Leonardo com rotina fixa de Terça."
+  },
+  {
+    "id": "ID-20",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão ETJ + Gestão GRI",
+    "responsavel": "GIOVANNA",
+    "backup": "LEONARDO",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Elimina conflito Rótulo vs Atribuído: Giovanna é dona única de ETJ e GRI."
+  },
+  {
+    "id": "ID-21",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão Bandeirantes e Vl. Albertina",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça",
+    "alocacao_pct": 3.0,
+    "ativo": true,
+    "observacao": "Mantido no Vieira (0% atraso)."
+  },
+  {
+    "id": "ID-22",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão Ponte Pequena",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça",
+    "alocacao_pct": 3.0,
+    "ativo": true,
+    "observacao": "Mantido no Murilo (0% atraso)."
+  },
+  {
+    "id": "ID-23",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Correções Semanais + Tickets SISCOR (Ciclo Único)",
+    "responsavel": "LEONARDO",
+    "backup": "GIOVANNA",
+    "frequencia": "Semanal",
+    "dia_regra": "Quarta",
+    "alocacao_pct": 9.09,
+    "ativo": true,
+    "observacao": "Fim da duplicidade Qua/Sex e desafoga Leonardo; Murilo já faz SISCOR diário."
+  },
+  {
+    "id": "ID-24",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão de Terceiros + Validação Cruzada",
+    "responsavel": "MURILO",
+    "backup": "GIOVANNA",
+    "frequencia": "Semanal",
+    "dia_regra": "Quarta",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Murilo assume Gestão de Terceiros (sinergia com NFs/Contratos), aliviando Leo/Gio."
+  },
+  {
+    "id": "ID-25",
+    "frente": "Indicadores & RH",
+    "tipo": "Governança",
+    "nome": "Reporte de KPIs para Diretoria + Apresentações CIL",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Semanal",
+    "dia_regra": "Quarta",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Larissa consolida visão executiva; Leonardo fornece os números base."
+  },
+  {
+    "id": "ID-26",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Consolidado OPC + MO + Correções OPC",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Quinta",
+    "alocacao_pct": 6.82,
+    "ativo": true,
+    "observacao": "Bloco único de OPC na Quinta; Giovanna foca e elimina atraso de 36d."
+  },
+  {
+    "id": "ID-27",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Reunião Balanceiros + Validação Cruzada de Terceiros",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Quinta",
+    "alocacao_pct": 4.0,
+    "ativo": true,
+    "observacao": "Giovanna conduz pauta operacional; Murilo entra como apoio."
+  },
+  {
+    "id": "ID-28",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Relatório de Erros SISCOR",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Sexta",
+    "alocacao_pct": 4.0,
+    "ativo": true,
+    "observacao": "Elimina conflito: Leonardo fecha o relatório semanal com base nas correções do Murilo."
+  },
+  {
+    "id": "ID-29",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Gestão de Contêineres",
+    "responsavel": "GIOVANNA",
+    "backup": "LEONARDO",
+    "frequencia": "Semanal",
+    "dia_regra": "Sexta",
+    "alocacao_pct": 3.0,
+    "ativo": true,
+    "observacao": "Realocado para janela livre de Sexta do Vieira, liberando Giovanna para projetos."
+  },
+  {
+    "id": "ID-30",
+    "frente": "Financeiro, NFs & Medições",
+    "tipo": "Rotina",
+    "nome": "Controle de Saldo | NF's + Gestão Contratos",
+    "responsavel": "MURILO",
+    "backup": "LARISSA",
+    "frequencia": "Semanal",
+    "dia_regra": "Sexta",
+    "alocacao_pct": 4.0,
+    "ativo": true,
+    "observacao": "Mantido no Murilo (0% atraso)."
+  },
+  {
+    "id": "ID-31",
+    "frente": "SISCOR, OPC & Pesagens",
+    "tipo": "Rotina",
+    "nome": "Fechamento SISCOR + Medição Caieiras + Pesos Anexo TAM",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Mensal",
+    "dia_regra": "5",
+    "alocacao_pct": 10.0,
+    "ativo": true,
+    "observacao": "Leonardo executa o pacote completo de pesagens/Caieiras/TAM; Larissa só valida."
+  },
+  {
+    "id": "ID-32",
+    "frente": "Destinação & Transbordos",
+    "tipo": "Rotina",
+    "nome": "Relatório Op Vidro + Consolidar Fotos Ecovidros",
+    "responsavel": "LEONARDO",
+    "backup": "GIOVANNA",
+    "frequencia": "Mensal",
+    "dia_regra": "7",
+    "alocacao_pct": 4.0,
+    "ativo": true,
+    "observacao": "Leonardo fica dono único do fechamento Vidro/Ecovidros."
+  },
+  {
+    "id": "ID-33",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Balancete Mensal + Trimestrais + Emissões Mensais",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Mensal",
+    "dia_regra": "7",
+    "alocacao_pct": 10.0,
+    "ativo": true,
+    "observacao": "Larissa consolida e dá baixa final após insumos de Leo (SISCOR) e Gio (OPC/Medições)."
+  },
+  {
+    "id": "ID-34",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Tonelada Coletada e Variação Anual",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Mensal",
+    "dia_regra": "7",
+    "alocacao_pct": 2.62,
+    "ativo": true,
+    "observacao": "Leonardo gera a apuração mensal; Larissa revisa indicadores estratégicos."
+  },
+  {
+    "id": "ID-35",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Indicadores RIOP | Solví",
+    "responsavel": "GIOVANNA",
+    "backup": "LEONARDO",
+    "frequencia": "Mensal",
+    "dia_regra": "7",
+    "alocacao_pct": 1.57,
+    "ativo": true,
+    "observacao": "Giovanna gera a apuração mensal"
+  },
+  {
+    "id": "ID-36",
+    "frente": "Combustível & Emissões",
+    "tipo": "Rotina",
+    "nome": "Fechamento Combustível (GT Frota + Pluxee/GNV)",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Mensal",
+    "dia_regra": "10",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Desafoga Larissa e Leonardo: Vieira já opera Combustível Diário e GT Frota."
+  },
+  {
+    "id": "ID-37",
+    "frente": "Frota, SGO & Pedágios",
+    "tipo": "Rotina",
+    "nome": "Relação de Equipamentos + SGO + SP Regula + Doc. Frota",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Mensal",
+    "dia_regra": "1",
+    "alocacao_pct": 6.0,
+    "ativo": true,
+    "observacao": "Vieira vira dono único do cadastro/documentação de frota; Larissa sai da rotina."
+  },
+  {
+    "id": "ID-38",
+    "frente": "Financeiro, NFs & Medições",
+    "tipo": "Rotina",
+    "nome": "Medição Chorume",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Mensal",
+    "dia_regra": "5",
+    "alocacao_pct": 2.0,
+    "ativo": true,
+    "observacao": "Mantido no Vieira (0% atraso)."
+  },
+  {
+    "id": "ID-39",
+    "frente": "Financeiro, NFs & Medições",
+    "tipo": "Rotina",
+    "nome": "Gestão e Lançamento NF's + Oracle + Reembolso + Renov. Contratual",
+    "responsavel": "MURILO",
+    "backup": "LARISSA",
+    "frequencia": "Mensal",
+    "dia_regra": "5",
+    "alocacao_pct": 5.24,
+    "ativo": true,
+    "observacao": "Esteira fiscal/compras centralizada no Murilo."
+  },
+  {
+    "id": "ID-40",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Atualizar IIC + Evolução Seletiva Expansão",
+    "responsavel": "GIOVANNA",
+    "backup": "LEONARDO",
+    "frequencia": "Mensal",
+    "dia_regra": "10",
+    "alocacao_pct": 10.0,
+    "ativo": true,
+    "observacao": "Fim do conflito no IIC (Giovanna já tem 8,38% no Censo para IIC)."
+  },
+  {
+    "id": "ID-41",
+    "frente": "Financeiro, NFs & Medições",
+    "tipo": "Rotina",
+    "nome": "Controle de Medições + Medição ETJ + Medição GRI",
+    "responsavel": "GIOVANNA",
+    "backup": "MURILO",
+    "frequencia": "Mensal",
+    "dia_regra": "10",
+    "alocacao_pct": 4.19,
+    "ativo": true,
+    "observacao": "Mantido na Giovanna com prazos definidos no Planner (hoje sem prazo)."
+  },
+  {
+    "id": "ID-42",
+    "frente": "Indicadores & RH",
+    "tipo": "Rotina",
+    "nome": "Reunião de Desempenho (Base RH + Apresentação)",
+    "responsavel": "GIOVANNA",
+    "backup": "LARISSA",
+    "frequencia": "Mensal",
+    "dia_regra": "15",
+    "alocacao_pct": 5.0,
+    "ativo": true,
+    "observacao": "Giovanna prepara base e material; Larissa participa no alinhamento estratégico."
+  },
+  {
+    "id": "ID-43",
+    "frente": "Financeiro, NFs & Medições",
+    "tipo": "Rotina",
+    "nome": "Medição CTRSS + Medição Tratamento RSS",
+    "responsavel": "PAIXÃO",
+    "backup": "LEONARDO",
+    "frequencia": "Mensal",
+    "dia_regra": "5",
+    "alocacao_pct": 4.0,
+    "ativo": true,
+    "observacao": "Mantido no Paixão (atuação pontual RSS)."
+  },
+  {
+    "id": "ID-44",
+    "frente": "Governança & Anuais",
+    "tipo": "Governança",
+    "nome": "Atestado Técnico, Relatório GEE, PMT, SP Regula, Sazonais, HE",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Anual",
+    "dia_regra": "01-31",
+    "alocacao_pct": 9.0,
+    "ativo": true,
+    "observacao": "Frentes estratégicas anuais centralizadas na Larissa com apoio técnico de Leo/Gio."
+  },
+  {
+    "id": "ID-45",
+    "frente": "Frota, SGO & Pedágios",
+    "tipo": "Rotina",
+    "nome": "Renovação de Isenções Frota",
+    "responsavel": "VIEIRA",
+    "backup": "LARISSA",
+    "frequencia": "Anual",
+    "dia_regra": "06-01",
+    "alocacao_pct": 2.0,
+    "ativo": true,
+    "observacao": "Vieira conduz o trâmite documental de frota; Larissa apenas valida."
+  },
+  {
+    "id": "ID-46",
+    "frente": "Projetos & Automação",
+    "tipo": "Projeto",
+    "nome": "BLOCO PROTEGIDO PROJETOS & MELHORIAS — Larissa",
+    "responsavel": "LARISSA",
+    "backup": "LEONARDO",
+    "frequencia": "Semanal",
+    "dia_regra": "Terça,Quinta",
+    "alocacao_pct": 25.0,
+    "ativo": true,
+    "observacao": "WIP = 1 projeto por vez + manutenção de scripts/apps. Agenda blindada 11h/sem (25% FTE)."
+  },
+  {
+    "id": "ID-47",
+    "frente": "Projetos & Automação",
+    "tipo": "Projeto",
+    "nome": "BLOCO PROTEGIDO PROJETOS BI — Giovanna",
+    "responsavel": "GIOVANNA",
+    "backup": "LARISSA",
+    "frequencia": "Semanal",
+    "dia_regra": "Segunda,Quarta",
+    "alocacao_pct": 25.0,
+    "ativo": true,
+    "observacao": "WIP = 1 projeto por vez (sai de 5 paralelos para 1 focado). Agenda blindada 11h/sem (25% FTE)."
+  },
+  {
+    "id": "ID-48",
+    "frente": "Projetos & Automação",
+    "tipo": "Projeto",
+    "nome": "BLOCO PROTEGIDO PROJETOS — Leonardo",
+    "responsavel": "LEONARDO",
+    "backup": "LARISSA",
+    "frequencia": "Semanal",
+    "dia_regra": "Quinta",
+    "alocacao_pct": 25.0,
+    "ativo": true,
+    "observacao": "WIP = 1 projeto por vez + manutenção de scripts/apps. Agenda blindada 11h/sem (25% FTE)."
+  },
+  {
+    "id": "ID-49",
+    "frente": "Projetos & Automação",
+    "tipo": "Projeto",
+    "nome": "BLOCO PROTEGIDO PROJETOS — Murilo",
+    "responsavel": "MURILO",
+    "backup": "VIEIRA",
+    "frequencia": "Semanal",
+    "dia_regra": "Quarta,Quinta",
+    "alocacao_pct": 14.0,
+    "ativo": true,
+    "observacao": "6,2h/sem protegidas (14% FTE) para fechar MoveMais 3º eixo e apoiar automações."
+  },
+  {
+    "id": "ID-50",
+    "frente": "Projetos & Automação",
+    "tipo": "Projeto",
+    "nome": "BLOCO PROTEGIDO PROJETOS — Vieira",
+    "responsavel": "VIEIRA",
+    "backup": "MURILO",
+    "frequencia": "Semanal",
+    "dia_regra": "Quarta,Sexta",
+    "alocacao_pct": 14.0,
+    "ativo": true,
+    "observacao": "6,2h/sem protegidas (14% FTE) para SGO e estudos de frota/consumo."
+  }
+];
+
+  // Estado global
+  let sb = null;
+  let isCloud = false;
+  let rotinas = [];
+  let execucoes = {}; // map by id
+  let selectedOwner = "TODOS";
+  let weekOffset = 0;
+  let calDate = new Date();
+  let pendingAction = null;
+  let expandedCalDays = new Set();
+  let currentTab = 'todo';
+  let lastMainTab = 'todo';
+  let activeDetailCtx = null; // { rotinaId, execId, dateISO }
+  let activeDayISO = null;
+
+  // Helpers de data (horário local sem erro de fuso)
+  function toISO(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  function parseISO(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function formatBR(s) {
+    if (!s) return '-';
+    const d = s.length > 10 ? new Date(s) : parseISO(s);
+    return d.toLocaleDateString('pt-BR');
+  }
+  function diffDays(isoA, isoB) {
+    const a = parseISO(isoA);
+    const b = parseISO(isoB);
+    return Math.round((a - b) / 86400000);
+  }
+  function getMonday(offsetWeeks) {
+    const now = new Date();
+    const day = now.getDay();
+    const diff = (day === 0 ? -6 : 1 - day) + offsetWeeks * 7;
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+  }
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 2800);
+  }
+
+  // Verifica se uma rotina cai em determinada data (ajustando mensal de fim de semana p/ segunda útil)
+  function routineOccursOnDate(r, dateObj) {
+    if (!r.ativo) return false;
+    const dow = dateObj.getDay(); // 0=Dom, 1=Seg .. 5=Sex, 6=Sab
+    if (dow === 0 || dow === 6) return false;
+
+    if (r.frequencia === 'Diária') return true;
+
+    if (r.frequencia === 'Semanal') {
+      const targetDays = String(r.dia_regra || '').split(',').map(x => x.trim().toLowerCase());
+      return targetDays.includes(DAY_NAMES[dow].toLowerCase());
+    }
+
+    if (r.frequencia === 'Mensal') {
+      const targetDay = parseInt(r.dia_regra, 10) || 1;
+      const y = dateObj.getFullYear(), m = dateObj.getMonth();
+      const lastDay = new Date(y, m + 1, 0).getDate();
+      const clamped = Math.min(targetDay, lastDay);
+      let eff = new Date(y, m, clamped);
+      if (eff.getDay() === 6) eff.setDate(eff.getDate() + 2);
+      else if (eff.getDay() === 0) eff.setDate(eff.getDate() + 1);
+      return toISO(eff) === toISO(dateObj);
+    }
+
+    if (r.frequencia === 'Anual') {
+      const parts = String(r.dia_regra || '01-31').split('-');
+      const mm = parseInt(parts[0], 10) - 1;
+      const dd = parseInt(parts[1], 10) || 1;
+      let eff = new Date(dateObj.getFullYear(), mm, dd);
+      if (eff.getDay() === 6) eff.setDate(eff.getDate() + 2);
+      else if (eff.getDay() === 0) eff.setDate(eff.getDate() + 1);
+      return toISO(eff) === toISO(dateObj);
+    }
+    return false;
+  }
+
+  // Inicialização de Storage (Supabase ou LocalStorage)
+  async function initApp() {
+    const url = HARDCODED_SUPABASE_URL || localStorage.getItem('sb_url') || '';
+    const key = HARDCODED_SUPABASE_KEY || localStorage.getItem('sb_key') || '';
+
+    if (url && key && window.supabase) {
+      try {
+        sb = window.supabase.createClient(url, key);
+        const { data: rData, error: rErr } = await sb.from('rotinas').select('*').order('id');
+        if (rErr) throw rErr;
+        const { data: eData, error: eErr } = await sb.from('execucoes').select('*');
+        if (eErr) throw eErr;
+        rotinas = rData || [];
+        execucoes = {};
+        (eData || []).forEach(e => { execucoes[e.id] = e; });
+        isCloud = true;
+        updateConnBadge(true);
+      } catch (err) {
+        console.error('Erro Supabase:', err);
+        showToast('Erro ao conectar Supabase. Usando Modo Local.');
+        loadLocal();
+      }
+    } else {
+      loadLocal();
+    }
+    initFilters();
+    renderAll();
+  }
+
+  function loadLocal() {
+    isCloud = false;
+    updateConnBadge(false);
+    const savedR = localStorage.getItem('local_rotinas_v1');
+    const savedE = localStorage.getItem('local_execucoes_v1');
+    rotinas = savedR ? JSON.parse(savedR) : JSON.parse(JSON.stringify(DEFAULT_ROTINAS));
+    execucoes = savedE ? JSON.parse(savedE) : {};
+    if (!savedR) localStorage.setItem('local_rotinas_v1', JSON.stringify(rotinas));
+  }
+
+  function saveLocal() {
+    localStorage.setItem('local_rotinas_v1', JSON.stringify(rotinas));
+    localStorage.setItem('local_execucoes_v1', JSON.stringify(execucoes));
+  }
+
+  function updateConnBadge(cloud) {
+    const b = document.getElementById('connBadge');
+    if (cloud) {
+      b.className = 'conn-badge conn-cloud';
+      b.textContent = '● Supabase Conectado (Tempo Real)';
+    } else {
+      b.className = 'conn-badge conn-local';
+      b.textContent = '● Modo Local (Teste)';
+    }
+  }
+
+  function initFilters() {
+    const pills = document.getElementById('ownerPills');
+    pills.innerHTML = `<button class="pill active" onclick="setOwnerFilter('TODOS', this)">Todos</button>` +
+      OWNERS.map(o => `<button class="pill" onclick="setOwnerFilter('${o}', this)">${o}</button>`).join('');
+
+    ['rotOwnerFilter', 'slaOwner', 'calOwnerFilter'].forEach(id => {
+      const sel = document.getElementById(id);
+      sel.innerHTML = `<option value="TODOS">Todos os Responsáveis</option>` +
+        OWNERS.map(o => `<option value="${o}">${o}</option>`).join('');
+    });
+  }
+
+  function setOwnerFilter(owner, btn) {
+    selectedOwner = owner;
+    document.querySelectorAll('#ownerPills .pill').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    renderTodo();
+    if (currentTab === 'detalhe') renderTaskDetail();
+    if (currentTab === 'dia') renderDayDetail();
+  }
+
+  function switchTab(tabId, btn) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + tabId).classList.add('active');
+    if (btn) btn.classList.add('active');
+    currentTab = tabId;
+    if (['todo', 'rotinas', 'sla', 'calendario'].includes(tabId)) {
+      lastMainTab = tabId;
+    }
+    if (tabId === 'sla') renderSLA();
+    if (tabId === 'calendario') renderCalendar();
+    if (tabId === 'rotinas') renderRotinas();
+    if (tabId === 'todo') renderTodo();
+  }
+
+  function activateMainTab(tabId) {
+    const idxMap = { todo: 0, rotinas: 1, sla: 2, calendario: 3 };
+    const btns = document.querySelectorAll('.tab-btn');
+    switchTab(tabId, btns[idxMap[tabId] || 0]);
+  }
+
+  function renderAll() {
+    renderTodo();
+    renderRotinas();
+    renderSLA();
+    renderCalendar();
+  }
+
+  // =========================================================================
+  // ABA 1: HOJE & SEMANA (TO-DO)
+  // =========================================================================
+  function changeWeek(delta) { weekOffset += delta; renderTodo(); }
+  function resetWeek() { weekOffset = 0; renderTodo(); }
+
+  function renderTodo() {
+    const mon = getMonday(weekOffset);
+    const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
+    document.getElementById('weekLabel').textContent = `${formatBR(toISO(mon))} a ${formatBR(toISO(fri))}`;
+
+    const statusFilter = document.getElementById('statusFilter').value;
+    const search = document.getElementById('todoSearch').value.trim().toLowerCase();
+    const todayISO = toISO(new Date());
+    const container = document.getElementById('todoContainer');
+    container.innerHTML = '';
+
+    let totalShown = 0;
+
+    for (let i = 0; i < 5; i++) {
+      const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+      const iso = toISO(d);
+      const dayItems = [];
+
+      // 1. Rotinas dinâmicas do dia
+      rotinas.forEach(r => {
+        if (routineOccursOnDate(r, d)) {
+          const execId = `${r.id}_${iso}`;
+          const saved = execucoes[execId];
+          dayItems.push({
+            id: execId,
+            rotina_id: r.id,
+            nome: r.nome,
+            frente: r.frente,
+            tipo: r.tipo,
+            responsavel: r.responsavel,
+            backup: r.backup,
+            frequencia: r.frequencia,
+            data_referencia: iso,
+            prazo: iso,
+            status: saved ? saved.status : 'Pendente',
+            dias_atraso: saved ? saved.dias_atraso : 0,
+            justificativa: saved ? saved.justificativa : '',
+            data_entrega_real: saved ? saved.data_entrega_real : null,
+            is_extra: false
+          });
+        }
+      });
+
+      // 2. Tarefas extras cadastradas para este dia
+      Object.values(execucoes).forEach(ex => {
+        if (ex.is_extra && ex.prazo === iso) {
+          dayItems.push({ ...ex, tipo: 'Extra', backup: '' });
+        }
+      });
+
+      // Filtros
+      const filtered = dayItems.filter(it => {
+        if (selectedOwner !== 'TODOS' && it.responsavel !== selectedOwner) return false;
+        if (statusFilter !== 'ALL' && it.status !== statusFilter) return false;
+        if (search && !`${it.nome} ${it.frente} ${it.responsavel}`.toLowerCase().includes(search)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) continue;
+      totalShown += filtered.length;
+
+      const block = document.createElement('div');
+      block.className = 'day-block';
+      const isToday = iso === todayISO;
+      const pendCount = filtered.filter(x => x.status === 'Pendente').length;
+
+      block.innerHTML = `
+        <div class="day-header ${isToday ? 'today' : ''}">
+          <span>${DAY_NAMES[d.getDay()]} — ${formatBR(iso)} ${isToday ? '(HOJE)' : ''}</span>
+          <span>${filtered.length} tarefa(s) • ${pendCount} pendente(s)</span>
+        </div>
+        <div class="task-list"></div>
+      `;
+
+      const listEl = block.querySelector('.task-list');
+      filtered.forEach(it => {
+        const isOverdue = it.status === 'Pendente' && iso < todayISO;
+        const daysLateAuto = isOverdue ? diffDays(todayISO, iso) : 0;
+        const card = document.createElement('div');
+        card.className = `task-card ${it.status !== 'Pendente' ? 'is-done' : ''} ${it.tipo === 'Projeto' ? 'is-project' : ''} ${isOverdue ? 'is-overdue' : ''}`;
+
+        let statusBadge = '';
+        if (it.status === 'Entregue no Prazo') statusBadge = `<span class="badge b-ok">✓ No Prazo</span>`;
+        else if (it.status === 'Entregue com Atraso') statusBadge = `<span class="badge b-late">⏱ Atraso (+${it.dias_atraso}d)</span>`;
+        else if (it.status === 'Não Entregue (Pulado)') statusBadge = `<span class="badge b-skip">✕ Pulado (Não Entregue)</span>`;
+        else if (isOverdue) statusBadge = `<span class="badge b-skip">⚠ Vencida há ${daysLateAuto}d</span>`;
+
+        const tipoBadge = it.tipo === 'Projeto'
+          ? `<span class="badge b-proj">Projeto</span>`
+          : (it.is_extra ? `<span class="badge b-extra">Extra</span>` : `<span class="badge b-frente">${it.frequencia}</span>`);
+
+        const actionsHtml = it.status === 'Pendente'
+          ? `
+            <button class="btn btn-sm btn-ok" onclick='markOnTime(${JSON.stringify(it).replace(/'/g, "&#39;")})'>✓ No Prazo</button>
+            <button class="btn btn-sm btn-late" onclick='openActionModal(${JSON.stringify(it).replace(/'/g, "&#39;")}, "Entregue com Atraso", ${daysLateAuto || 1})'>⏱ Com Atraso</button>
+            <button class="btn btn-sm btn-skip" onclick='openActionModal(${JSON.stringify(it).replace(/'/g, "&#39;")}, "Não Entregue (Pulado)", 0)'>✕ Pulado</button>
+          `
+          : `<button class="btn btn-sm btn-light" onclick="reopenTask('${it.id}')">↺ Reabrir</button>`;
+
+        card.innerHTML = `
+          <div class="task-info">
+            <div class="task-title clickable-title" onclick="openTaskDetail('${it.rotina_id || ''}', '${it.id}', '${it.prazo}')">${it.nome} <span style="font-size:0.75rem;color:var(--cyan);font-weight:500;">↗</span></div>
+            <div class="task-meta">
+              <span class="badge b-owner">${it.responsavel}</span>
+              ${tipoBadge}
+              <span class="badge b-frente">${it.frente}</span>
+              ${it.backup ? `<span>Backup: ${it.backup}</span>` : ''}
+              ${statusBadge}
+            </div>
+            ${it.justificativa ? `<div class="just-note">Motivo: ${it.justificativa}</div>` : ''}
+          </div>
+          <div class="task-actions">${actionsHtml}</div>
+        `;
+        listEl.appendChild(card);
+      });
+      container.appendChild(block);
+    }
+
+    if (totalShown === 0) {
+      container.innerHTML = `<div class="empty-state">Nenhuma tarefa encontrada para os filtros selecionados nesta semana. 🎉</div>`;
+    }
+  }
+
+  async function upsertExecucao(rec) {
+    execucoes[rec.id] = rec;
+    if (isCloud && sb) {
+      const { error } = await sb.from('execucoes').upsert(rec);
+      if (error) { console.error(error); showToast('Erro ao salvar no Supabase!'); return; }
+    } else {
+      saveLocal();
+    }
+    renderTodo();
+  }
+
+  async function markOnTime(item) {
+    const rec = {
+      id: item.id,
+      rotina_id: item.rotina_id,
+      nome: item.nome,
+      frente: item.frente,
+      responsavel: item.responsavel,
+      frequencia: item.frequencia,
+      data_referencia: item.data_referencia,
+      prazo: item.prazo,
+      status: 'Entregue no Prazo',
+      data_entrega_real: new Date().toISOString(),
+      dias_atraso: 0,
+      justificativa: '',
+      is_extra: !!item.is_extra,
+      updated_at: new Date().toISOString()
+    };
+    await upsertExecucao(rec);
+    showToast('Entrega registrada no prazo ✓');
+  }
+
+  function openActionModal(item, targetStatus, defaultDays) {
+    pendingAction = { item, targetStatus };
+    document.getElementById('actionModalTitle').textContent = targetStatus === 'Entregue com Atraso'
+      ? '⏱ Registrar Entrega com Atraso'
+      : '✕ Registrar como Não Entregue (Pulado)';
+    document.getElementById('actionTaskName').textContent = `${item.nome} (${item.responsavel} — ${formatBR(item.prazo)})`;
+    document.getElementById('daysLateRow').style.display = targetStatus === 'Entregue com Atraso' ? 'flex' : 'none';
+    document.getElementById('actionDaysLate').value = defaultDays || 1;
+    document.getElementById('actionJust').value = '';
+    openModal('actionModal');
+  }
+
+  async function confirmStatusAction() {
+    if (!pendingAction) return;
+    const just = document.getElementById('actionJust').value.trim();
+    if (!just) { alert('Informe uma justificativa curta para manter o histórico de SLA confiável.'); return; }
+    const { item, targetStatus } = pendingAction;
+    const dias = targetStatus === 'Entregue com Atraso' ? (parseInt(document.getElementById('actionDaysLate').value, 10) || 1) : 0;
+
+    const rec = {
+      id: item.id,
+      rotina_id: item.rotina_id,
+      nome: item.nome,
+      frente: item.frente,
+      responsavel: item.responsavel,
+      frequencia: item.frequencia,
+      data_referencia: item.data_referencia,
+      prazo: item.prazo,
+      status: targetStatus,
+      data_entrega_real: targetStatus === 'Entregue com Atraso' ? new Date().toISOString() : null,
+      dias_atraso: dias,
+      justificativa: just,
+      is_extra: !!item.is_extra,
+      updated_at: new Date().toISOString()
+    };
+    await upsertExecucao(rec);
+    closeModal('actionModal');
+    showToast(targetStatus === 'Não Entregue (Pulado)' ? 'Registrado como Pulado no SLA' : 'Entrega com atraso registrada');
+  }
+
+  async function reopenTask(id) {
+    const existing = execucoes[id];
+    if (!existing) return;
+    if (existing.is_extra) {
+      existing.status = 'Pendente';
+      existing.justificativa = '';
+      existing.dias_atraso = 0;
+      existing.data_entrega_real = null;
+      await upsertExecucao(existing);
+    } else {
+      delete execucoes[id];
+      if (isCloud && sb) {
+        await sb.from('execucoes').delete().eq('id', id);
+      } else {
+        saveLocal();
+      }
+      renderTodo();
+    }
+    showToast('Tarefa reaberta como Pendente');
+  }
+
+  // =========================================================================
+  // TAREFA EXTRA (AVULSA)
+  // =========================================================================
+  function openExtraModal() {
+    document.getElementById('extraNome').value = '';
+    document.getElementById('extraPrazo').value = toISO(new Date());
+    openModal('extraModal');
+  }
+
+  async function saveExtraTask() {
+    const nome = document.getElementById('extraNome').value.trim();
+    const resp = document.getElementById('extraResp').value;
+    const prazo = document.getElementById('extraPrazo').value;
+    const frente = document.getElementById('extraFrente').value.trim() || 'Extras da Semana';
+    if (!nome || !prazo) { alert('Preencha a descrição e o prazo.'); return; }
+
+    const rec = {
+      id: `EXTRA_${Date.now()}`,
+      rotina_id: null,
+      nome, frente, responsavel: resp,
+      frequencia: 'Avulsa',
+      data_referencia: prazo,
+      prazo,
+      status: 'Pendente',
+      data_entrega_real: null,
+      dias_atraso: 0,
+      justificativa: '',
+      is_extra: true,
+      updated_at: new Date().toISOString()
+    };
+    await upsertExecucao(rec);
+    closeModal('extraModal');
+    showToast('Tarefa extra adicionada!');
+  }
+
+  // =========================================================================
+  // ABA 2: CADASTRO DE ROTINAS (CRUD)
+  // =========================================================================
+  function renderRotinas() {
+    const q = document.getElementById('rotSearch').value.trim().toLowerCase();
+    const own = document.getElementById('rotOwnerFilter').value;
+    const frq = document.getElementById('rotFreqFilter').value;
+
+    const filtered = rotinas.filter(r => {
+      if (own !== 'TODOS' && r.responsavel !== own) return false;
+      if (frq !== 'TODAS' && r.frequencia !== frq) return false;
+      if (q && !`${r.id} ${r.nome} ${r.frente} ${r.responsavel}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    document.getElementById('rotCount').textContent = filtered.length;
+    const tbody = document.getElementById('rotinasTbody');
+    tbody.innerHTML = filtered.map(r => `
+      <tr style="${r.ativo ? '' : 'opacity:0.55;'}">
+        <td><strong>${r.id}</strong></td>
+        <td>
+          <strong class="clickable-title" onclick="openTaskDetail('${r.id}', '', '')">${r.nome}</strong>
+          ${r.tipo === 'Projeto' ? '<span class="badge b-proj" style="margin-left:6px;">Projeto</span>' : ''}
+        </td>
+        <td>${r.frente}</td>
+        <td><span class="badge b-owner">${r.responsavel}</span></td>
+        <td>${r.backup || '-'}</td>
+        <td>${r.frequencia} <span style="color:var(--muted);">(${r.dia_regra})</span></td>
+        <td class="text-center">${Number(r.alocacao_pct || 0).toFixed(1)}%</td>
+        <td class="text-center">
+          <button class="btn btn-sm ${r.ativo ? 'btn-ok' : 'btn-late'}" onclick="toggleRotinaAtivo('${r.id}')">
+            ${r.ativo ? 'Ativa' : 'Pausada'}
+          </button>
+        </td>
+        <td class="text-center" style="white-space:nowrap;">
+          <button class="btn btn-sm btn-light" onclick="openRotinaModal('${r.id}')">✎ Editar</button>
+          <button class="btn btn-sm btn-skip" onclick="deleteRotina('${r.id}')">🗑</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function updateRuleHint() {
+    const f = document.getElementById('rotFreq').value;
+    const lbl = document.getElementById('rotRegraLabel');
+    const inp = document.getElementById('rotRegra');
+    if (f === 'Diária') { lbl.textContent = 'Dias úteis'; inp.value = 'Seg-Sex'; }
+    else if (f === 'Semanal') { lbl.textContent = 'Dia(s) da Semana'; inp.placeholder = 'Ex.: Terça ou Segunda,Quarta'; }
+    else if (f === 'Mensal') { lbl.textContent = 'Dia do Mês (1 a 31)'; inp.placeholder = 'Ex.: 5 ou 10'; }
+    else { lbl.textContent = 'Mês-Dia (MM-DD)'; inp.placeholder = 'Ex.: 06-01'; }
+  }
+
+  function openRotinaModal(id = null) {
+    if (id) {
+      const r = rotinas.find(x => x.id === id);
+      document.getElementById('rotModalTitle').textContent = `Editar Rotina (${r.id})`;
+      document.getElementById('rotId').value = r.id;
+      document.getElementById('rotNome').value = r.nome;
+      document.getElementById('rotFrente').value = r.frente;
+      document.getElementById('rotTipo').value = r.tipo;
+      document.getElementById('rotResp').value = r.responsavel;
+      document.getElementById('rotBackup').value = r.backup || '';
+      document.getElementById('rotFreq').value = r.frequencia;
+      document.getElementById('rotRegra').value = r.dia_regra;
+      document.getElementById('rotAloc').value = r.alocacao_pct || 0;
+      document.getElementById('rotAtivo').value = String(r.ativo);
+      document.getElementById('rotObs').value = r.observacao || '';
+    } else {
+      document.getElementById('rotModalTitle').textContent = 'Nova Rotina';
+      document.getElementById('rotId').value = '';
+      document.getElementById('rotNome').value = '';
+      document.getElementById('rotFrente').value = 'Indicadores & RH';
+      document.getElementById('rotTipo').value = 'Rotina';
+      document.getElementById('rotResp').value = 'LARISSA';
+      document.getElementById('rotBackup').value = '';
+      document.getElementById('rotFreq').value = 'Semanal';
+      document.getElementById('rotRegra').value = 'Segunda';
+      document.getElementById('rotAloc').value = 5;
+      document.getElementById('rotAtivo').value = 'true';
+      document.getElementById('rotObs').value = '';
+    }
+    openModal('rotinaModal');
+  }
+
+  async function saveRotina() {
+    const existingId = document.getElementById('rotId').value;
+    const nome = document.getElementById('rotNome').value.trim();
+    if (!nome) { alert('Informe o nome da rotina.'); return; }
+
+    const rec = {
+      id: existingId || `ID-${String(rotinas.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
+      nome,
+      frente: document.getElementById('rotFrente').value.trim() || 'Geral',
+      tipo: document.getElementById('rotTipo').value,
+      responsavel: document.getElementById('rotResp').value,
+      backup: document.getElementById('rotBackup').value.trim(),
+      frequencia: document.getElementById('rotFreq').value,
+      dia_regra: document.getElementById('rotRegra').value.trim() || 'Segunda',
+      alocacao_pct: parseFloat(document.getElementById('rotAloc').value) || 0,
+      ativo: document.getElementById('rotAtivo').value === 'true',
+      observacao: document.getElementById('rotObs').value.trim()
+    };
+
+    const idx = rotinas.findIndex(x => x.id === rec.id);
+    if (idx >= 0) rotinas[idx] = rec;
+    else rotinas.push(rec);
+
+    if (isCloud && sb) {
+      const { error } = await sb.from('rotinas').upsert(rec);
+      if (error) { console.error(error); showToast('Erro ao salvar rotina no Supabase'); return; }
+    } else {
+      saveLocal();
+    }
+    closeModal('rotinaModal');
+    renderAll();
+    if (currentTab === 'detalhe') renderTaskDetail();
+    showToast('Rotina salva com sucesso!');
+  }
+
+  async function toggleRotinaAtivo(id) {
+    const r = rotinas.find(x => x.id === id);
+    if (!r) return;
+    r.ativo = !r.ativo;
+    if (isCloud && sb) {
+      await sb.from('rotinas').update({ ativo: r.ativo }).eq('id', id);
+    } else {
+      saveLocal();
+    }
+    renderAll();
+    showToast(r.ativo ? 'Rotina reativada' : 'Rotina pausada');
+  }
+
+  async function deleteRotina(id) {
+    if (!confirm('Remover esta rotina do cadastro? (O histórico já registrado no SLA será preservado.)')) return;
+    rotinas = rotinas.filter(x => x.id !== id);
+    if (isCloud && sb) {
+      await sb.from('rotinas').delete().eq('id', id);
+    } else {
+      saveLocal();
+    }
+    renderAll();
+    showToast('Rotina removida');
+  }
+
+  // =========================================================================
+  // ABA 3: FAROL DE SLA
+  // =========================================================================
+  function renderSLA() {
+    const period = document.getElementById('slaPeriod').value;
+    const owner = document.getElementById('slaOwner').value;
+    const now = new Date();
+    const todayISO = toISO(now);
+
+    const list = Object.values(execucoes).filter(e => {
+      if (e.status === 'Pendente') return false;
+      if (owner !== 'TODOS' && e.responsavel !== owner) return false;
+      if (period === '30') {
+        return diffDays(todayISO, e.prazo) <= 30;
+      }
+      if (period === 'month') {
+        const d = parseISO(e.prazo);
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      }
+      return true;
+    }).sort((a, b) => b.prazo.localeCompare(a.prazo));
+
+    const total = list.length;
+    const onTime = list.filter(x => x.status === 'Entregue no Prazo').length;
+    const lateList = list.filter(x => x.status === 'Entregue com Atraso');
+    const late = lateList.length;
+    const skipped = list.filter(x => x.status === 'Não Entregue (Pulado)').length;
+
+    const pctOtif = total ? ((onTime / total) * 100).toFixed(1) : '0.0';
+    const pctLate = total ? ((late / total) * 100).toFixed(1) : '0.0';
+    const pctSkip = total ? ((skipped / total) * 100).toFixed(1) : '0.0';
+    const avgLate = late ? (lateList.reduce((s, x) => s + (x.dias_atraso || 0), 0) / late).toFixed(1) : '0.0';
+
+    document.getElementById('slaKpis').innerHTML = `
+      <div class="kpi-card green"><div class="kpi-label">% OTIF (No Prazo)</div><div class="kpi-val">${pctOtif}%</div><div class="kpi-sub">${onTime} de ${total} entregas</div></div>
+      <div class="kpi-card amber"><div class="kpi-label">% Com Atraso</div><div class="kpi-val">${pctLate}%</div><div class="kpi-sub">${late} entregas atrasadas</div></div>
+      <div class="kpi-card red"><div class="kpi-label">% Pulado (Não Entr.)</div><div class="kpi-val">${pctSkip}%</div><div class="kpi-sub">${skipped} ciclos não enviados</div></div>
+      <div class="kpi-card teal"><div class="kpi-label">Atraso Médio</div><div class="kpi-val">${avgLate}d</div><div class="kpi-sub">Entre entregas atrasadas</div></div>
+    `;
+
+    // Por responsável
+    const byOwnerTbody = document.getElementById('slaByOwnerTbody');
+    byOwnerTbody.innerHTML = OWNERS.map(o => {
+      const sub = list.filter(x => x.responsavel === o);
+      const t = sub.length;
+      const ok = sub.filter(x => x.status === 'Entregue no Prazo').length;
+      const lt = sub.filter(x => x.status === 'Entregue com Atraso');
+      const sk = sub.filter(x => x.status === 'Não Entregue (Pulado)').length;
+      const otif = t ? ((ok / t) * 100).toFixed(0) : '-';
+      const psk = t ? ((sk / t) * 100).toFixed(0) : '-';
+      const avgl = lt.length ? (lt.reduce((s, x) => s + (x.dias_atraso || 0), 0) / lt.length).toFixed(1) + 'd' : '-';
+      const otifClass = t === 0 ? 'b-frente' : (ok/t >= 0.85 ? 'b-ok' : (ok/t >= 0.65 ? 'b-late' : 'b-skip'));
+      return `
+        <tr>
+          <td><strong>${o}</strong></td>
+          <td class="text-center">${t}</td>
+          <td class="text-center">${ok}</td>
+          <td class="text-center">${lt.length}</td>
+          <td class="text-center">${sk}</td>
+          <td class="text-center"><span class="badge ${otifClass}">${otif === '-' ? '-' : otif + '%'}</span></td>
+          <td class="text-center">${psk === '-' ? '-' : psk + '%'}</td>
+          <td class="text-center">${avgl}</td>
+        </tr>
+      `;
+    }).join('');
+
+    // Histórico detalhado
+    const histTbody = document.getElementById('slaHistoryTbody');
+    if (list.length === 0) {
+      histTbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding:24px;color:var(--muted);">Nenhum registro concluído ou pulado ainda. Dê baixa na aba "Hoje & Semana" para alimentar o Farol!</td></tr>`;
+    } else {
+      histTbody.innerHTML = list.map(e => {
+        const bCls = e.status === 'Entregue no Prazo' ? 'b-ok' : (e.status === 'Entregue com Atraso' ? 'b-late' : 'b-skip');
+        return `
+          <tr>
+            <td>${formatBR(e.prazo)}</td>
+            <td><strong class="clickable-title" onclick="openTaskDetail('${e.rotina_id || ''}', '${e.id}', '${e.prazo}')">${e.nome}</strong></td>
+            <td><span class="badge b-owner">${e.responsavel}</span></td>
+            <td><span class="badge ${bCls}">${e.status}</span></td>
+            <td class="text-center">${e.dias_atraso || 0}</td>
+            <td>${e.justificativa || '-'}</td>
+            <td>${e.data_entrega_real ? formatBR(e.data_entrega_real) : '-'}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  // =========================================================================
+  // ABA 4: CALENDÁRIO MENSAL
+  // =========================================================================
+  function changeMonth(delta) { calDate = new Date(calDate.getFullYear(), calDate.getMonth() + delta, 1); renderCalendar(); }
+  function resetMonth() { calDate = new Date(); renderCalendar(); }
+
+  function toggleCalExpand(iso, ev) {
+    if (ev) ev.stopPropagation();
+    if (expandedCalDays.has(iso)) expandedCalDays.delete(iso);
+    else expandedCalDays.add(iso);
+    renderCalendar();
+  }
+
+  function renderCalendar() {
+    const y = calDate.getFullYear(), m = calDate.getMonth();
+    document.getElementById('calMonthLabel').textContent = `${MONTH_NAMES[m]} de ${y}`;
+    const owner = document.getElementById('calOwnerFilter').value;
+    const hideDaily = document.getElementById('calHideDaily').checked;
+    const todayISO = toISO(new Date());
+
+    const grid = document.getElementById('calGrid');
+    grid.innerHTML = DAY_NAMES.map(d => `<div class="cal-dow">${d.slice(0, 3)}</div>`).join('');
+
+    const firstDow = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+
+    for (let b = 0; b < firstDow; b++) {
+      grid.innerHTML += `<div class="cal-cell weekend" style="opacity:0.25;"></div>`;
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(y, m, day);
+      const iso = toISO(d);
+      const isWknd = d.getDay() === 0 || d.getDay() === 6;
+      const isPeak = day >= 1 && day <= 10 && !isWknd;
+      const isExpanded = expandedCalDays.has(iso);
+
+      const items = [];
+      rotinas.forEach(r => {
+        if (owner !== 'TODOS' && r.responsavel !== owner) return;
+        if (hideDaily && r.frequencia === 'Diária') return;
+        if (routineOccursOnDate(r, d)) {
+          items.push({
+            rotina_id: r.id,
+            exec_id: `${r.id}_${iso}`,
+            nome: r.nome,
+            responsavel: r.responsavel,
+            frequencia: r.frequencia,
+            tipo: r.tipo
+          });
+        }
+      });
+
+      Object.values(execucoes).forEach(ex => {
+        if (ex.is_extra && ex.prazo === iso) {
+          if (owner === 'TODOS' || ex.responsavel === owner) {
+            items.push({
+              rotina_id: '',
+              exec_id: ex.id,
+              nome: ex.nome,
+              responsavel: ex.responsavel,
+              frequencia: 'Extra',
+              tipo: 'Extra'
+            });
+          }
+        }
+      });
+
+      const visibleItems = isExpanded ? items : items.slice(0, 4);
+      const shown = visibleItems.map(it => {
+        const cls = it.frequencia === 'Mensal' ? 'mensal' : (it.tipo === 'Projeto' ? 'proj' : '');
+        const safeTitle = it.nome.replace(/"/g, '&quot;');
+        return `<div class="cal-item ${cls}" title="${safeTitle} (${it.responsavel}) — Clique para detalhes" onclick="event.stopPropagation(); openTaskDetail('${it.rotina_id}', '${it.exec_id}', '${iso}')">${it.responsavel.slice(0,3)}: ${it.nome}</div>`;
+      }).join('');
+
+      let toggleBtn = '';
+      if (items.length > 4) {
+        toggleBtn = isExpanded
+          ? `<button type="button" class="cal-more" onclick="toggleCalExpand('${iso}', event)">▲ Mostrar menos</button>`
+          : `<button type="button" class="cal-more" onclick="toggleCalExpand('${iso}', event)">+${items.length - 4} mais (expandir)</button>`;
+      }
+
+      grid.innerHTML += `
+        <div class="cal-cell ${isWknd ? 'weekend' : ''} ${iso === todayISO ? 'today' : ''} ${isPeak ? 'peak' : ''}">
+          <div class="cal-daynum" title="Clique para abrir a página completa deste dia" onclick="openDayDetail('${iso}')">
+            <span>${day}</span>
+            ${items.length ? `<span style="font-size:0.7rem;color:var(--cyan);font-weight:700;">${items.length} ↗</span>` : ''}
+          </div>
+          ${shown}
+          ${toggleBtn}
+        </div>
+      `;
+    }
+  }
+
+  // =========================================================================
+  // PÁGINA DE DETALHES DA TAREFA / ROTINA
+  // =========================================================================
+  function openTaskDetail(rotinaId, execId, dateISO) {
+    activeDetailCtx = {
+      rotinaId: rotinaId || null,
+      execId: execId || null,
+      dateISO: dateISO || null
+    };
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-detalhe').classList.add('active');
+    currentTab = 'detalhe';
+    renderTaskDetail();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goBackFromDetail() {
+    if (activeDayISO && lastMainTab === 'calendario' && activeDetailCtx && activeDetailCtx.dateISO === activeDayISO) {
+      openDayDetail(activeDayISO);
+    } else {
+      activateMainTab(lastMainTab || 'todo');
+    }
+  }
+
+  function renderTaskDetail() {
+    if (!activeDetailCtx) return;
+    const { rotinaId, execId, dateISO } = activeDetailCtx;
+    const r = rotinaId ? rotinas.find(x => x.id === rotinaId) : null;
+    const ex = execId ? execucoes[execId] : null;
+    const todayISO = toISO(new Date());
+
+    if (!r && !ex) {
+      document.getElementById('detailContent').innerHTML = `<div class="empty-state">Tarefa não encontrada.</div>`;
+      return;
+    }
+
+    const nome = r ? r.nome : ex.nome;
+    const frente = r ? r.frente : (ex.frente || 'Extras da Semana');
+    const tipo = r ? r.tipo : 'Extra';
+    const resp = r ? r.responsavel : ex.responsavel;
+    const backup = r ? (r.backup || '-') : '-';
+    const freq = r ? `${r.frequencia} (${r.dia_regra})` : 'Avulsa (Extra)';
+    const alocPct = r ? Number(r.alocacao_pct || 0) : 0;
+    const horasSem = (alocPct / 100 * 44).toFixed(2);
+    const obs = r ? (r.observacao || 'Sem observações cadastradas para esta rotina.') : 'Tarefa extra avulsa criada manualmente.';
+
+    // Top actions
+    const topAct = document.getElementById('detailTopActions');
+    if (r) {
+      topAct.innerHTML = `
+        <button class="btn btn-light btn-sm" onclick="toggleRotinaAtivo('${r.id}'); renderTaskDetail();">${r.ativo ? '⏸ Pausar Rotina' : '▶ Reativar Rotina'}</button>
+        <button class="btn btn-primary btn-sm" onclick="openRotinaModal('${r.id}')">✎ Editar Regra da Rotina</button>
+      `;
+    } else {
+      topAct.innerHTML = `<span class="badge b-extra">Tarefa Extra Avulsa</span>`;
+    }
+
+    // Cycle action block (if opened for a specific date or extra)
+    let cycleHtml = '';
+    if (dateISO || ex) {
+      const refISO = dateISO || ex.prazo;
+      const curExecId = execId || (r ? `${r.id}_${refISO}` : ex.id);
+      const curSaved = execucoes[curExecId];
+      const curStatus = curSaved ? curSaved.status : 'Pendente';
+      const isOverdue = curStatus === 'Pendente' && refISO < todayISO;
+      const daysLateAuto = isOverdue ? diffDays(todayISO, refISO) : 0;
+
+      const itemObj = {
+        id: curExecId,
+        rotina_id: r ? r.id : null,
+        nome, frente, tipo, responsavel: resp, backup,
+        frequencia: r ? r.frequencia : 'Avulsa',
+        data_referencia: refISO,
+        prazo: refISO,
+        is_extra: !r
+      };
+
+      let stBadge = `<span class="badge b-frente">Pendente</span>`;
+      if (curStatus === 'Entregue no Prazo') stBadge = `<span class="badge b-ok">✓ Entregue no Prazo</span>`;
+      else if (curStatus === 'Entregue com Atraso') stBadge = `<span class="badge b-late">⏱ Entregue com Atraso (+${curSaved.dias_atraso}d)</span>`;
+      else if (curStatus === 'Não Entregue (Pulado)') stBadge = `<span class="badge b-skip">✕ Não Entregue (Pulado)</span>`;
+      else if (isOverdue) stBadge = `<span class="badge b-skip">⚠ Vencida há ${daysLateAuto}d</span>`;
+
+      const btns = curStatus === 'Pendente'
+        ? `
+          <button class="btn btn-sm btn-ok" onclick='markOnTime(${JSON.stringify(itemObj).replace(/'/g, "&#39;")})'>✓ No Prazo</button>
+          <button class="btn btn-sm btn-late" onclick='openActionModal(${JSON.stringify(itemObj).replace(/'/g, "&#39;")}, "Entregue com Atraso", ${daysLateAuto || 1})'>⏱ Com Atraso</button>
+          <button class="btn btn-sm btn-skip" onclick='openActionModal(${JSON.stringify(itemObj).replace(/'/g, "&#39;")}, "Não Entregue (Pulado)", 0)'>✕ Pulado</button>
+        `
+        : `<button class="btn btn-sm btn-light" onclick="reopenTask('${curExecId}')">↺ Reabrir este Ciclo</button>`;
+
+      cycleHtml = `
+        <div class="cycle-action-box">
+          <div>
+            <div style="font-size:0.75rem;font-weight:700;color:var(--muted);text-transform:uppercase;">Ciclo Selecionado — Prazo: ${formatBR(refISO)}</div>
+            <div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${stBadge}
+              ${curSaved && curSaved.data_entrega_real ? `<span style="font-size:0.78rem;color:var(--muted);">Registrado em ${formatBR(curSaved.data_entrega_real)}</span>` : ''}
+            </div>
+            ${curSaved && curSaved.justificativa ? `<div class="just-note">Motivo: ${curSaved.justificativa}</div>` : ''}
+          </div>
+          <div class="task-actions">${btns}</div>
+        </div>
+      `;
+    }
+
+    // History for this routine
+    const hist = Object.values(execucoes)
+      .filter(e => e.status !== 'Pendente' && (r ? e.rotina_id === r.id : e.id === ex.id))
+      .sort((a, b) => b.prazo.localeCompare(a.prazo));
+
+    const tot = hist.length;
+    const ok = hist.filter(x => x.status === 'Entregue no Prazo').length;
+    const late = hist.filter(x => x.status === 'Entregue com Atraso').length;
+    const skip = hist.filter(x => x.status === 'Não Entregue (Pulado)').length;
+    const otif = tot ? ((ok / tot) * 100).toFixed(0) + '%' : '-';
+
+    const histRows = tot === 0
+      ? `<tr><td colspan="5" class="text-center" style="padding:20px;color:var(--muted);">Nenhum histórico registrado ainda para esta atividade.</td></tr>`
+      : hist.map(e => {
+          const bCls = e.status === 'Entregue no Prazo' ? 'b-ok' : (e.status === 'Entregue com Atraso' ? 'b-late' : 'b-skip');
+          return `
+            <tr>
+              <td>${formatBR(e.prazo)}</td>
+              <td><span class="badge ${bCls}">${e.status}</span></td>
+              <td class="text-center">${e.dias_atraso || 0}</td>
+              <td>${e.justificativa || '-'}</td>
+              <td>${e.data_entrega_real ? formatBR(e.data_entrega_real) : '-'}</td>
+            </tr>
+          `;
+        }).join('');
+
+    document.getElementById('detailContent').innerHTML = `
+      <div class="detail-card">
+        <div class="detail-header">
+          <h2>${nome}</h2>
+          <div class="task-meta">
+            ${r ? `<span class="badge b-frente">${r.id}</span>` : ''}
+            <span class="badge b-owner">${resp}</span>
+            <span class="badge ${tipo === 'Projeto' ? 'b-proj' : (tipo === 'Extra' ? 'b-extra' : 'b-frente')}">${tipo}</span>
+            <span class="badge b-frente">${frente}</span>
+            ${r ? `<span class="badge ${r.ativo ? 'b-ok' : 'b-late'}">${r.ativo ? 'Rotina Ativa' : 'Rotina Pausada'}</span>` : ''}
+          </div>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-box"><div class="m-label">Responsável (Dono Único)</div><div class="m-val">${resp}</div></div>
+          <div class="meta-box"><div class="m-label">Backup / Revisor</div><div class="m-val">${backup}</div></div>
+          <div class="meta-box"><div class="m-label">Frequência / Regra</div><div class="m-val">${freq}</div></div>
+          <div class="meta-box"><div class="m-label">Alocação Planejada</div><div class="m-val">${r ? `${alocPct.toFixed(2)}% FTE (${horasSem}h/sem)` : 'Sob demanda'}</div></div>
+        </div>
+
+        <div style="font-size:0.75rem;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:6px;">Regra / Observação / Detalhamento</div>
+        <div class="obs-box">${obs}</div>
+
+        ${cycleHtml}
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Ciclos Avaliados</div><div class="kpi-val">${tot}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">% OTIF desta Rotina</div><div class="kpi-val">${otif}</div></div>
+        <div class="kpi-card amber"><div class="kpi-label">Entregas com Atraso</div><div class="kpi-val">${late}</div></div>
+        <div class="kpi-card red"><div class="kpi-label">Ciclos Pulados</div><div class="kpi-val">${skip}</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <div class="table-title">Histórico de SLA desta Atividade</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Prazo</th>
+              <th>Status</th>
+              <th class="text-center">Dias Atraso</th>
+              <th>Justificativa</th>
+              <th>Entrega Real</th>
+            </tr>
+          </thead>
+          <tbody>${histRows}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // PÁGINA DE DETALHES DO DIA (AO CLICAR NO DIA DO CALENDÁRIO)
+  // =========================================================================
+  function openDayDetail(iso) {
+    activeDayISO = iso;
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-dia').classList.add('active');
+    currentTab = 'dia';
+    renderDayDetail();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goBackFromDay() {
+    activeDayISO = null;
+    activateMainTab('calendario');
+  }
+
+  function openExtraModalForSelectedDay() {
+    document.getElementById('extraNome').value = '';
+    document.getElementById('extraPrazo').value = activeDayISO || toISO(new Date());
+    openModal('extraModal');
+  }
+
+  function renderDayDetail() {
+    if (!activeDayISO) return;
+    const d = parseISO(activeDayISO);
+    const todayISO = toISO(new Date());
+    const owner = document.getElementById('calOwnerFilter').value;
+    const includeDaily = document.getElementById('dayShowDaily').checked;
+    const dayItems = [];
+
+    rotinas.forEach(r => {
+      if (owner !== 'TODOS' && r.responsavel !== owner) return;
+      if (!includeDaily && r.frequencia === 'Diária') return;
+      if (routineOccursOnDate(r, d)) {
+        const execId = `${r.id}_${activeDayISO}`;
+        const saved = execucoes[execId];
+        dayItems.push({
+          id: execId,
+          rotina_id: r.id,
+          nome: r.nome,
+          frente: r.frente,
+          tipo: r.tipo,
+          responsavel: r.responsavel,
+          backup: r.backup,
+          frequencia: r.frequencia,
+          data_referencia: activeDayISO,
+          prazo: activeDayISO,
+          status: saved ? saved.status : 'Pendente',
+          dias_atraso: saved ? saved.dias_atraso : 0,
+          justificativa: saved ? saved.justificativa : '',
+          is_extra: false
+        });
+      }
+    });
+
+    Object.values(execucoes).forEach(ex => {
+      if (ex.is_extra && ex.prazo === activeDayISO) {
+        if (owner === 'TODOS' || ex.responsavel === owner) {
+          dayItems.push({ ...ex, tipo: 'Extra', backup: '' });
+        }
+      }
+    });
+
+    const pend = dayItems.filter(x => x.status === 'Pendente').length;
+    const ok = dayItems.filter(x => x.status === 'Entregue no Prazo').length;
+    const late = dayItems.filter(x => x.status === 'Entregue com Atraso').length;
+    const skip = dayItems.filter(x => x.status === 'Não Entregue (Pulado)').length;
+
+    let cardsHtml = '';
+    if (dayItems.length === 0) {
+      cardsHtml = `<div class="empty-state">Nenhuma tarefa encontrada para este dia (marque "Incluir rotinas diárias" acima se quiser ver as rotinas de Seg–Sex).</div>`;
+    } else {
+      cardsHtml = `<div class="task-list">` + dayItems.map(it => {
+        const isOverdue = it.status === 'Pendente' && activeDayISO < todayISO;
+        const daysLateAuto = isOverdue ? diffDays(todayISO, activeDayISO) : 0;
+        let statusBadge = '';
+        if (it.status === 'Entregue no Prazo') statusBadge = `<span class="badge b-ok">✓ No Prazo</span>`;
+        else if (it.status === 'Entregue com Atraso') statusBadge = `<span class="badge b-late">⏱ Atraso (+${it.dias_atraso}d)</span>`;
+        else if (it.status === 'Não Entregue (Pulado)') statusBadge = `<span class="badge b-skip">✕ Pulado</span>`;
+        else if (isOverdue) statusBadge = `<span class="badge b-skip">⚠ Vencida há ${daysLateAuto}d</span>`;
+
+        const tipoBadge = it.tipo === 'Projeto'
+          ? `<span class="badge b-proj">Projeto</span>`
+          : (it.is_extra ? `<span class="badge b-extra">Extra</span>` : `<span class="badge b-frente">${it.frequencia}</span>`);
+
+        const actionsHtml = it.status === 'Pendente'
+          ? `
+            <button class="btn btn-sm btn-ok" onclick='markOnTime(${JSON.stringify(it).replace(/'/g, "&#39;")})'>✓ No Prazo</button>
+            <button class="btn btn-sm btn-late" onclick='openActionModal(${JSON.stringify(it).replace(/'/g, "&#39;")}, "Entregue com Atraso", ${daysLateAuto || 1})'>⏱ Atraso</button>
+            <button class="btn btn-sm btn-skip" onclick='openActionModal(${JSON.stringify(it).replace(/'/g, "&#39;")}, "Não Entregue (Pulado)", 0)'>✕ Pulado</button>
+          `
+          : `<button class="btn btn-sm btn-light" onclick="reopenTask('${it.id}')">↺ Reabrir</button>`;
+
+        return `
+          <div class="task-card ${it.status !== 'Pendente' ? 'is-done' : ''} ${it.tipo === 'Projeto' ? 'is-project' : ''} ${isOverdue ? 'is-overdue' : ''}">
+            <div class="task-info">
+              <div class="task-title clickable-title" onclick="openTaskDetail('${it.rotina_id || ''}', '${it.id}', '${activeDayISO}')">${it.nome} <span style="font-size:0.75rem;color:var(--cyan);font-weight:500;">Ver detalhes ↗</span></div>
+              <div class="task-meta">
+                <span class="badge b-owner">${it.responsavel}</span>
+                ${tipoBadge}
+                <span class="badge b-frente">${it.frente}</span>
+                ${it.backup ? `<span>Backup: ${it.backup}</span>` : ''}
+                ${statusBadge}
+              </div>
+              ${it.justificativa ? `<div class="just-note">Motivo: ${it.justificativa}</div>` : ''}
+            </div>
+            <div class="task-actions">${actionsHtml}</div>
+          </div>
+        `;
+      }).join('') + `</div>`;
+    }
+
+    document.getElementById('dayDetailContent').innerHTML = `
+      <div class="detail-card" style="padding:16px 20px;">
+        <h2 style="font-size:1.15rem;color:var(--navy-deep);margin-bottom:4px;">${DAY_NAMES[d.getDay()]}, ${formatBR(activeDayISO)}</h2>
+        <p style="font-size:0.82rem;color:var(--muted);">
+          Filtro de responsável: <strong>${owner}</strong> • Total: <strong>${dayItems.length}</strong> tarefa(s)
+          (${pend} pendente(s), ${ok} no prazo, ${late} atrasada(s), ${skip} pulada(s))
+        </p>
+      </div>
+      ${cardsHtml}
+    `;
+  }
+
+  // =========================================================================
+  // EXPORTAR CSV (UTF-8 BOM + ';' PARA EXCEL PT-BR / POWER BI)
+  // =========================================================================
+  function exportCSV() {
+    const rows = Object.values(execucoes);
+    if (rows.length === 0) { alert('Ainda não há execuções registradas para exportar.'); return; }
+    const headers = ['ID', 'Rotina_ID', 'Atividade', 'Frente', 'Responsavel', 'Frequencia', 'Prazo', 'Status', 'Dias_Atraso', 'Justificativa', 'Data_Entrega_Real'];
+    const csvLines = [headers.join(';')];
+    rows.forEach(r => {
+      const vals = [
+        r.id, r.rotina_id || '', r.nome, r.frente, r.responsavel, r.frequencia,
+        r.prazo, r.status, r.dias_atraso || 0, (r.justificativa || '').replace(/[\r\n;]+/g, ' '),
+        r.data_entrega_real || ''
+      ];
+      csvLines.push(vals.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'));
+    });
+    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `SLA_Rotinas_Controle_${toISO(new Date())}.csv`;
+    a.click();
+    showToast('CSV exportado para Excel / Power BI!');
+  }
+
+  // =========================================================================
+  // MODAIS & CONFIGURAÇÃO SUPABASE
+  // =========================================================================
+  function openModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+  function openSupabaseModal() {
+    document.getElementById('cfgUrl').value = HARDCODED_SUPABASE_URL || localStorage.getItem('sb_url') || '';
+    document.getElementById('cfgKey').value = HARDCODED_SUPABASE_KEY || localStorage.getItem('sb_key') || '';
+    openModal('supabaseModal');
+  }
+  async function saveSupabaseConfig() {
+    const url = document.getElementById('cfgUrl').value.trim();
+    const key = document.getElementById('cfgKey').value.trim();
+    if (!url || !key) { alert('Preencha a URL e a chave anon.'); return; }
+    localStorage.setItem('sb_url', url);
+    localStorage.setItem('sb_key', key);
+    closeModal('supabaseModal');
+    await initApp();
+    if (isCloud) showToast('Conectado ao Supabase com sucesso!');
+  }
+  async function clearSupabaseConfig() {
+    localStorage.removeItem('sb_url');
+    localStorage.removeItem('sb_key');
+    closeModal('supabaseModal');
+    await initApp();
+    showToast('Alterado para Modo Local');
+  }
+
+  window.addEventListener('DOMContentLoaded', initApp);
+</script>
+</body>
+</html>
